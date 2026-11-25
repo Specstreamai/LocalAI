@@ -1,7 +1,7 @@
 
 # Pinned to the HEAD of the `prism` branch on https://github.com/PrismML-Eng/llama.cpp.
 # Auto-bumped nightly by .github/workflows/bump_deps.yaml.
-BONSAI_VERSION?=9d9efeadbdd1d77458d98717a96fbfa3a016e159
+BONSAI_VERSION?=41c86f7d6d0ab27c5d0529958d7ee7aa3091309f
 LLAMA_REPO?=https://github.com/PrismML-Eng/llama.cpp
 
 CMAKE_ARGS?=
