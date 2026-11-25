@@ -21,7 +21,8 @@ const (
 	GoogleEndpoint = "https://www.googleapis.com/customsearch/v1"
 	// KeenableEndpoint is the search with a key; the keyless search is the
 	// same address with /public appended.
-	KeenableEndpoint = "https://api.keenable.ai/v1/search"
+	KeenableEndpoint   = "https://api.keenable.ai/v1/search"
+	SpecStreamEndpoint = "https://api.specstream.ai/v1/web-search"
 )
 
 // ErrNoKey is returned by a constructor given an empty or malformed key.
@@ -281,5 +282,66 @@ func (k *keenable) Search(ctx context.Context, q search.Query) ([]search.Result,
 		return nil, k.badJSON()
 	}
 	r := doc.Results
+	return results(len(r), func(i int) (string, string, string) { return r[i].Title, r[i].URL, r[i].Snippet }), nil
+}
+
+// --- SpecStream -----------------------------------------------------------
+
+type specstream struct {
+	keyed
+	key string
+}
+
+// NewSpecStream returns the SpecStream search provider (the Search API). The
+// key is sent as a bearer token in the Authorization header.
+func NewSpecStream(endpoint, key string) (search.Provider, error) {
+	if !ValidKey(key) {
+		return nil, ErrNoKey
+	}
+	k, err := newKeyed(SpecStream, "SpecStream", endpoint)
+	if err != nil {
+		return nil, err
+	}
+	return &specstream{keyed: k, key: key}, nil
+}
+
+// specstreamMaxNum bounds num: SpecStream prices one search for up to 10
+// results.
+const specstreamMaxNum = 10
+
+func (s *specstream) Search(ctx context.Context, q search.Query) ([]search.Result, error) {
+	u := *s.endpoint
+	v := u.Query()
+	text := q.Text
+	if q.Site != "" {
+		text += " site:" + q.Site
+	}
+	v.Set("q", text)
+	v.Set("num", strconv.Itoa(min(max(q.MaxResults, 1), specstreamMaxNum)))
+	v.Set("speed", "fast")
+	v.Set("safe", "moderate")
+	u.RawQuery = v.Encode()
+	req, err := newRequest(ctx, http.MethodGet, &u, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+s.key)
+	body, err := s.do(req)
+	if err != nil {
+		return nil, err
+	}
+	var doc struct {
+		Data struct {
+			Sources []struct {
+				Title   string `json:"title"`
+				URL     string `json:"url"`
+				Snippet string `json:"snippet"`
+			} `json:"sources"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(body, &doc) != nil {
+		return nil, s.badJSON()
+	}
+	r := doc.Data.Sources
 	return results(len(r), func(i int) (string, string, string) { return r[i].Title, r[i].URL, r[i].Snippet }), nil
 }

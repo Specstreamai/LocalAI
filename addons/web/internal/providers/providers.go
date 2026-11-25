@@ -3,7 +3,7 @@
 // Package providers holds the search providers of the Web add-on that need a
 // key: Brave Search, Tavily and Google Programmable Search, and Keenable,
 // whose key is optional (without one it uses Keenable's keyless endpoint,
-// limited per IP). Each implements
+// limited per IP), and SpecStream. Each implements
 // search.Provider of pkg/web/search, next to the keyless DuckDuckGo and
 // SearXNG providers that the built-in web_search uses.
 //
@@ -37,8 +37,9 @@ const (
 	Tavily = "tavily"
 	Google = "google"
 	// Keenable takes a key but does not need one.
-	Keenable = "keenable"
-	SearXNG  = "searxng"
+	Keenable   = "keenable"
+	SpecStream = "specstream"
+	SearXNG    = "searxng"
 	// DuckDuckGo is the keyless entry. Its name stays for the saved
 	// settings; it stands for the whole keyless chain of the built-in
 	// search (DuckDuckGo, then the Brave Search and Bing pages).
@@ -47,12 +48,12 @@ const (
 
 // Names lists every provider, in the default order: the keyed ones first,
 // then SearXNG, then the keyless chain, which needs nothing.
-var Names = []string{Brave, Tavily, Google, Keenable, SearXNG, DuckDuckGo}
+var Names = []string{Brave, Tavily, Google, Keenable, SpecStream, SearXNG, DuckDuckGo}
 
 // Keyed reports whether the provider takes a key. Keenable takes one but
 // also works without it.
 func Keyed(name string) bool {
-	return name == Brave || name == Tavily || name == Google || name == Keenable
+	return name == Brave || name == Tavily || name == Google || name == Keenable || name == SpecStream
 }
 
 // maxBody bounds the answer of a provider.
@@ -77,7 +78,7 @@ func newClient() *http.Client {
 	}
 }
 
-// keyed is what the three keyed providers share.
+// keyed is what the keyed providers share.
 type keyed struct {
 	name, label string
 	endpoint    *url.URL
@@ -113,6 +114,8 @@ func (k keyed) do(req *http.Request) ([]byte, error) {
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
 		return nil, fmt.Errorf("%w: %s refused the key (%d)", search.ErrProvider, k.label, resp.StatusCode)
+	case resp.StatusCode == http.StatusPaymentRequired:
+		return nil, fmt.Errorf("%w: %s says the key has no credit left (402)", search.ErrProvider, k.label)
 	case resp.StatusCode == http.StatusTooManyRequests:
 		return nil, fmt.Errorf("%w: %s says the key reached its limit (429)", search.ErrProvider, k.label)
 	case resp.StatusCode < 200 || resp.StatusCode > 299:

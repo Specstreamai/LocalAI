@@ -27,7 +27,7 @@ var _ = Describe("Store", func() {
 	var dir string
 	BeforeEach(func() { dir = GinkgoT().TempDir() })
 
-	It("starts with every provider but Keenable in order and only the keyless ones ready", func() {
+	It("starts with every provider but Keenable and SpecStream in order and only the keyless ones ready", func() {
 		s, err := settings.Open(dir)
 		Expect(err).NotTo(HaveOccurred())
 		v := s.View()
@@ -47,6 +47,15 @@ var _ = Describe("Store", func() {
 		got, _ := s.Get()
 		Expect(got.Keys).To(BeEmpty())
 		Expect(got.Order).To(Equal([]string{"keenable", "duckduckgo"}))
+	})
+
+	It("keeps SpecStream out of the order until it is added, and needs its key", func() {
+		s, _ := settings.Open(dir)
+		Expect(s.View().Order).NotTo(ContainElement("specstream"))
+		Expect(s.Apply(settings.Change{Order: []string{"specstream", "duckduckgo"}})).To(Succeed())
+		Expect(s.View().Providers[4]).To(Equal(settings.ProviderView{Name: "specstream", Keyed: true, Missing: "no key"}))
+		Expect(s.Apply(settings.Change{Keys: map[string]string{"specstream": key}})).To(Succeed())
+		Expect(s.View().Providers[4]).To(Equal(settings.ProviderView{Name: "specstream", Keyed: true, KeySet: true, Ready: true}))
 	})
 
 	It("saves a key in a private file and never shows it", func() {
@@ -84,7 +93,7 @@ var _ = Describe("Store", func() {
 		Expect(s.Apply(settings.Change{GoogleEngine: ptr("abc:123"), SearXNGURL: ptr("https://searx.example.org")})).To(Succeed())
 		v := s.View()
 		Expect(v.Providers[2].Ready).To(BeTrue())
-		Expect(v.Providers[4].Ready).To(BeTrue())
+		Expect(v.Providers[5].Ready).To(BeTrue())
 	})
 
 	It("counts the revisions", func() {

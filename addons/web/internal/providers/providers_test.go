@@ -165,6 +165,49 @@ var _ = Describe("Keenable", func() {
 	})
 })
 
+var _ = Describe("SpecStream", func() {
+	answer := `{"data":{"request_id":"3f2a","query":"local ai","answer":null,"sources":[
+		{"url":"https://localai.io/","title":"LocalAI","snippet":"The free, open source alternative.","published":"2026-11-01"},
+		{"url":"https://localai.io/","title":"dup","snippet":""},
+		{"url":"javascript:alert(1)","title":"bad","snippet":""}],"took_ms":840,"price_usd":0.001}}`
+
+	It("sends the key as a bearer token, the query with site and num, and reads the sources", func() {
+		srv, got := fake(200, answer)
+		p, err := providers.NewSpecStream(srv.URL+"/v1/web-search", key)
+		Expect(err).NotTo(HaveOccurred())
+		res, err := p.Search(context.Background(), q)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(res).To(Equal([]search.Result{{Title: "LocalAI", URL: "https://localai.io/", Snippet: "The free, open source alternative."}}))
+		Expect(got.method).To(Equal(http.MethodGet))
+		Expect(got.path).To(Equal("/v1/web-search"))
+		Expect(got.header.Get("Authorization")).To(Equal("Bearer " + key))
+		Expect(got.query["q"]).To(Equal([]string{"local ai site:github.com"}))
+		Expect(got.query["num"]).To(Equal([]string{"3"}))
+		Expect(got.query["speed"]).To(Equal([]string{"fast"}))
+		for k, v := range got.query {
+			Expect(strings.Join(v, ",")).NotTo(ContainSubstring(key), k)
+		}
+		Expect(p.Name()).To(Equal("specstream"))
+	})
+
+	It("asks for at most ten results", func() {
+		srv, got := fake(200, answer)
+		p, _ := providers.NewSpecStream(srv.URL+"/v1/web-search", key)
+		_, err := p.Search(context.Background(), search.Query{Text: "local ai", MaxResults: 50})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(got.query["num"]).To(Equal([]string{"10"}))
+		Expect(got.query["q"]).To(Equal([]string{"local ai"}))
+	})
+
+	It("reads an answer without sources as no result", func() {
+		srv, _ := fake(200, `{"data":{"request_id":"1","query":"x","sources":[],"took_ms":1,"price_usd":0.001}}`)
+		p, _ := providers.NewSpecStream(srv.URL+"/v1/web-search", key)
+		res, err := p.Search(context.Background(), q)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(res).To(BeEmpty())
+	})
+})
+
 var _ = Describe("the keyed providers", func() {
 	build := map[string]func(endpoint string) (search.Provider, error){
 		"brave":  func(e string) (search.Provider, error) { return providers.NewBrave(e, key) },
@@ -172,6 +215,9 @@ var _ = Describe("the keyed providers", func() {
 		"google": func(e string) (search.Provider, error) { return providers.NewGoogle(e, key, "cx1") },
 		"keenable": func(e string) (search.Provider, error) {
 			return providers.NewKeenable(e, key)
+		},
+		"specstream": func(e string) (search.Provider, error) {
+			return providers.NewSpecStream(e, key)
 		},
 	}
 
@@ -182,6 +228,8 @@ var _ = Describe("the keyed providers", func() {
 			_, err = providers.NewTavily(providers.TavilyEndpoint, k)
 			Expect(err).To(MatchError(providers.ErrNoKey), k)
 			_, err = providers.NewGoogle(providers.GoogleEndpoint, k, "cx1")
+			Expect(err).To(MatchError(providers.ErrNoKey), k)
+			_, err = providers.NewSpecStream(providers.SpecStreamEndpoint, k)
 			Expect(err).To(MatchError(providers.ErrNoKey), k)
 		}
 	})
@@ -201,6 +249,7 @@ var _ = Describe("the keyed providers", func() {
 		},
 		Entry("a refused key", 401, "refused the key (401)"),
 		Entry("a forbidden key", 403, "refused the key (403)"),
+		Entry("a key without credit", 402, "no credit left (402)"),
 		Entry("a spent key", 429, "reached its limit (429)"),
 		Entry("a server error", 500, "answered 500"),
 	)
@@ -256,6 +305,7 @@ var _ = Describe("the keyed providers", func() {
 	It("list the keyed ones", func() {
 		Expect(providers.Keyed("brave")).To(BeTrue())
 		Expect(providers.Keyed("keenable")).To(BeTrue())
+		Expect(providers.Keyed("specstream")).To(BeTrue())
 		Expect(providers.Keyed("duckduckgo")).To(BeFalse())
 		Expect(providers.ValidEngineID("a b")).To(BeFalse())
 	})

@@ -41,10 +41,12 @@ type Settings struct {
 
 // Defaults are the settings before any choice: every provider in the default
 // order, so only the keyless entry is ready. Keenable, which is ready without
-// a key, stays out of the default order until an administrator adds it, so
-// the default search does not change.
+// a key, and SpecStream stay out of the default order until an administrator
+// adds them, so the default search does not change.
 func Defaults() Settings {
-	return Settings{Order: slices.DeleteFunc(slices.Clone(providers.Names), func(n string) bool { return n == providers.Keenable })}
+	return Settings{Order: slices.DeleteFunc(slices.Clone(providers.Names), func(n string) bool {
+		return n == providers.Keenable || n == providers.SpecStream
+	})}
 }
 
 func (s Settings) clone() Settings {
@@ -60,7 +62,7 @@ func (s Settings) clone() Settings {
 // missing.
 func (s Settings) Ready(name string) (bool, string) {
 	switch name {
-	case providers.Brave, providers.Tavily:
+	case providers.Brave, providers.Tavily, providers.SpecStream:
 		if s.Keys[name] == "" {
 			return false, "no key"
 		}
